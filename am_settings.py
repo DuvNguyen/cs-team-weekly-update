@@ -4,7 +4,7 @@ import sessions
 
 DEFAULTS = {"submitter": "Nguyen", "reviewer": "Jonas (COO)",
             "dev_roster": ["Le Minh Tri", "Vi Nguyen"],
-            "seo_roster": ["Thang Dam Quyet", "Nguyen Nguyen Thi My"]}
+            "seo_roster": ["Thang Dam Quyet", "Nguyen Nguyen Thi My", "Lam Thuy Khanh"]}
 MAX_TEXT, MAX_PEOPLE = 80, 20
 
 
