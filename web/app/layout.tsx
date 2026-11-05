@@ -24,8 +24,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${display.variable} ${body.variable} antialiased`}>
-      <body className="flex min-h-[100dvh] flex-col">
+    <html lang="en" className={`${display.variable} ${body.variable} antialiased`} suppressHydrationWarning>
+      <body className="flex min-h-[100dvh] flex-col" suppressHydrationWarning>
         <AppShell>{children}</AppShell>
       </body>
     </html>
