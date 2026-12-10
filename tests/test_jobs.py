@@ -74,3 +74,47 @@ def test_retry_uses_the_address_fixed_on_the_clients_page(api):
     assert api.put("/api/clients", json=rows).status_code == 200
     c = api.post(f"/api/jobs/{job['id']}/clients/Alpha/retry").json()
     assert c["property"] == "sc-domain:a.test"
+
+
+# ---- Vary the opening ----
+
+def _fake_gemini(monkeypatch, answers):
+    prompts = []
+
+    def fake(gemini, prompt, as_json=False):
+        prompts.append(prompt)
+        return answers[len(prompts) - 1]
+    monkeypatch.setattr(pipeline, "_generate", fake)
+    return prompts
+
+
+def test_write_without_other_openings_leaves_the_prompt_alone(monkeypatch):
+    prompts = _fake_gemini(monkeypatch, ["Hello there. Body."])
+    assert pipeline._write(None, "PROMPT", False, []) == "Hello there. Body."
+    assert prompts == ["PROMPT"]
+
+
+def test_write_shows_the_other_openings_and_keeps_a_different_answer(monkeypatch):
+    prompts = _fake_gemini(monkeypatch, ["Great news on traffic this period. Body."])
+    pipeline._write(None, "PROMPT", False, ["It is a pleasure to connect again."])
+    assert len(prompts) == 1 and "It is a pleasure to connect again." in prompts[0]
+
+
+def test_write_tries_once_more_when_the_opening_is_too_close(monkeypatch):
+    prompts = _fake_gemini(monkeypatch, ["It is a pleasure to share our update. Body.", "Quick news from our side. Body."])
+    out = pipeline._write(None, "PROMPT", False, ["It is a pleasure to connect again."])
+    assert out == "Quick news from our side. Body." and len(prompts) == 2
+    assert "completely different" in prompts[1]
+
+
+def test_write_keeps_the_second_answer_even_if_still_close(monkeypatch):
+    prompts = _fake_gemini(monkeypatch, ["It is a pleasure. A.", "It is a pleasure. B."])
+    assert pipeline._write(None, "PROMPT", False, ["It is a pleasure too."]) == "It is a pleasure. B."
+    assert len(prompts) == 2
+
+
+def test_other_openings_come_from_generated_clients_except_this_one(api):
+    job = start(api)
+    api.post(f"/api/jobs/{job['id']}/clients/Alpha/generate")
+    saved = pipeline.get_job(job["id"])
+    assert pipeline._other_openings(saved, "Beta") and pipeline._other_openings(saved, "Alpha") == []

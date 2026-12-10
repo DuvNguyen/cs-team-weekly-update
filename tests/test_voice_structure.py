@@ -69,3 +69,12 @@ def test_analyze_prompt_with_braces_reads_the_email():
 
     s = voice_store.analyze(Gemini(), "m", "Hi Chloé, hello")
     assert s["structure"][0]["title"] == "Next ({next_period})"
+
+
+def test_vary_opening_saves_and_defaults_off():
+    on = {**voice_store.default_style(), "vary_opening": True}
+    off = {**voice_store.default_style(), "id": "other", "name": "Other"}
+    off.pop("vary_opening", None)
+    saved = voice_store.save({"styles": [on, off], "default_id": "default"})
+    assert [s["vary_opening"] for s in saved["styles"]] == [True, False]
+    assert [s["vary_opening"] for s in voice_store.load()["styles"]] == [True, False]

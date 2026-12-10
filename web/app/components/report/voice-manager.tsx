@@ -461,6 +461,22 @@ export function VoiceManager() {
                 <input id="style-name" value={current.name} onChange={(e) => update({ name: e.target.value })} className="field mb-5" />
                 <label htmlFor="persona" className="label">Opening line (who is writing)</label>
                 <textarea id="persona" value={current.persona} onChange={(e) => update({ persona: e.target.value })} rows={2} className="field w-full resize-y leading-relaxed" />
+                <div className="mt-5 flex items-start gap-3">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={!!current.vary_opening}
+                    aria-labelledby="vary-opening-label"
+                    onClick={() => update({ vary_opening: !current.vary_opening })}
+                    className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors duration-[var(--dur-fast)] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring) ${current.vary_opening ? "bg-brand" : "bg-grey-400"}`}
+                  >
+                    <span className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform duration-[var(--dur-fast)] ${current.vary_opening ? "translate-x-5" : ""}`} />
+                  </button>
+                  <div>
+                    <p id="vary-opening-label" className="text-[0.9375rem] font-medium">Vary the opening</p>
+                    <p className="text-sm text-grey-600">Each email in a report starts differently from the others, so clients never get the same first line.</p>
+                  </div>
+                </div>
               </Card>
 
               <Card title="Email structure" i={1} aside={<span className="text-sm text-grey-600">The sections the email is built from</span>}>

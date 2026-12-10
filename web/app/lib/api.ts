@@ -57,7 +57,7 @@ export type Source = "email" | "ai" | "you" | "none" | "";   // where a heading 
 export type Section = { id: string; title: string; instruction: string; enabled: boolean; title_source?: Source; instruction_source?: Source };
 export type DraftSection = { id: string; title: string; title_source: Source; excerpt: string; found: boolean; start: number | null; end: number | null; note: string; note_source: Source };
 export type StructureDraft = { email: string; sections: DraftSection[] };
-export type Style = { id: string; name: string; persona: string; style: Rule[]; avoid: Rule[]; examples: Example[]; structure: Section[] };
+export type Style = { id: string; name: string; persona: string; style: Rule[]; avoid: Rule[]; examples: Example[]; structure: Section[]; vary_opening?: boolean };
 export type Voice = { styles: Style[]; default_id: string };
 
 export type ClientConfig = { name: string; property: string; category: string; contact?: string };   // contact = greeting name ("Ben" -> "Hi Ben,")

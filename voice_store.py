@@ -86,6 +86,7 @@ def _check_style(s: dict) -> dict:
     if len(sec) > LIMITS["sections"] or any(len(r["title"]) > LIMITS["section_title"] or len(r["instruction"]) > LIMITS["section_text"] for r in sec):
         raise ValueError(f"“{name}”: max {LIMITS['sections']} email sections, titles up to {LIMITS['section_title']} and instructions up to {LIMITS['section_text']} characters.")
     out["structure"] = sec
+    out["vary_opening"] = bool(s.get("vary_opening", False))     # each email in a report opens differently (openings.py)
     return out
 
 

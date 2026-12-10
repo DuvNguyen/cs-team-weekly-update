@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 load_dotenv()   # .env next to this file; real environment variables win
 
-import app_config, auth, auth_web, chart, store, email_parts, provenance, dates, gsc, report, trends, updates, voice, voice_store
+import app_config, auth, auth_web, chart, openings, store, email_parts, provenance, dates, gsc, report, trends, updates, voice, voice_store
 from googleapiclient.discovery import build
 from google import genai
 
@@ -209,6 +209,22 @@ def _generate(gemini, prompt: str, as_json: bool = False) -> str:
     return (gemini.models.generate_content(model=report.MODEL, contents=prompt).text or "").strip()
 
 
+def _write(gemini, prompt: str, structured: bool, others: list[str]) -> str:
+    """Gemini's email text. With others (the openings already used in this report), ask for a different opening,
+    and try once more if it still starts too much like one of them; the second answer is kept either way."""
+    if not others:
+        return _generate(gemini, prompt, as_json=structured)
+    summary = _generate(gemini, prompt + openings.note(others), as_json=structured)
+    if openings.too_close(openings.of_sections(email_parts.from_generation(summary, structured)), others):
+        summary = _generate(gemini, prompt + openings.note(others, strong=True), as_json=structured)
+    return summary
+
+
+def _other_openings(job: dict, name: str) -> list[str]:
+    """How the report's other generated emails open (for "Vary the opening")."""
+    return [o for c in job["clients"] if c["name"] != name and c["status"] == "ok" for o in [openings.of_client(c)] if o]
+
+
 def _natural_trends(gemini, style: dict, name: str, text: str) -> str:
     """The sheet's Trends/News cell in friendly words. Any failure, or demo mode, keeps the cell as written."""
     if DEMO or not text.strip():
@@ -364,8 +380,9 @@ def generate_client(job: dict, c: dict, config: dict, svc) -> None:
             store.put_bytes(_chart_key(job, c["name"]), f.read(), ttl_days=JOB_DAYS)
         if summary is None:
             prompt = _prompt(style, c["name"], c["category"], series, prev, this_week, next_week, start, end, sheet_trends)
+            others = _other_openings(job, c["name"]) if style.get("vary_opening") else []
             with _api_lock:
-                summary = _generate(svc["gemini"], prompt, as_json=voice_store.has_structure(style))
+                summary = _write(svc["gemini"], prompt, voice_store.has_structure(style), others)
         trend, sources = job["_trends"].get(c["category"], ("", []))
         natural_trends = sheet_trends if DEMO or trends_status != "found" else _natural_trends(svc["gemini"], style, c["name"], sheet_trends)
         ctx = job.setdefault("_ctx", {})[c["name"]] = dict(series=series, prev=prev, this_week=this_week, next_week=next_week, trend=trend, sources=sources,
@@ -472,8 +489,9 @@ def regenerate_client(job: dict, name: str, instruction: str, style_id: str | No
         if instruction:
             prompt += f"\n\nExtra instruction from the account manager (follow it, keep the rules above): {instruction}"
         svc = services(config, job["_email"])
+        others = _other_openings(job, name) if style.get("vary_opening") else []
         with _api_lock:
-            summary = _generate(svc["gemini"], prompt, as_json=voice_store.has_structure(style))
+            summary = _write(svc["gemini"], prompt, voice_store.has_structure(style), others)
     _assemble(config, cfg, c, summary, ctx)
 
 
