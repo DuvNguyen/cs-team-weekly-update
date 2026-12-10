@@ -90,3 +90,10 @@ def test_expected_hours_are_floats_even_when_postgres_returns_decimals(conn):
     from decimal import Decimal
     conn([{"id": "1", "full_name": "A", "sheet_name": None, "department": None, "role": "x", "expected_hours": Decimal("4.5")}])
     assert isinstance(sdf.fetch_people()[0]["expected_hours"], float)
+
+
+def test_error_text_for_logs_hides_host_user_and_password(monkeypatch):
+    monkeypatch.setenv("SDF_READONLY_DB_URL", "postgresql://wut_readonly.abc:s3cret@aws-0-x.pooler.supabase.com:5432/postgres")
+    msg = sdf.describe_error(Exception('connection to server at "aws-0-x.pooler.supabase.com" failed: password authentication failed for user "wut_readonly.abc" (s3cret)'))
+    assert "s3cret" not in msg and "aws-0-x" not in msg and "wut_readonly.abc" not in msg
+    assert "password authentication failed" in msg

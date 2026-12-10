@@ -88,7 +88,7 @@ def generate(body: GenerateIn):
     except sdf.SdfNotConfigured as e:
         raise HTTPException(503, str(e))
     except Exception as e:
-        log.error("SD Friday read failed: %s", type(e).__name__)      # type only: the message may name the host
+        log.error("SD Friday read failed: %s", sdf.describe_error(e))      # host, user and password masked
         raise HTTPException(502, "Could not read SD Friday. Check the connection and try again.")
 
     settings = am_settings.load()

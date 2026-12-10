@@ -19,6 +19,19 @@ def _connect():
     return psycopg.connect(url, connect_timeout=10, row_factory=dict_row)
 
 
+def describe_error(e: Exception) -> str:
+    """The error's type and message with the database host, user and password masked, safe for server logs."""
+    from urllib.parse import urlparse
+    text = f"{type(e).__name__}: {e}".replace("\n", " ")[:500]
+    try:
+        u = urlparse(os.environ.get("SDF_READONLY_DB_URL", ""))
+        for secret in filter(None, (u.password, u.hostname, u.username)):
+            text = text.replace(secret, "***")
+    except ValueError:
+        pass
+    return text
+
+
 # Phase columns are the ones SD Friday's own workload route reads (app/api/workload/tasks/route.ts).
 _TASK_COLS = ("id, name, status, project_id, assigned_to, reviewer_id, pic_id, peer_reviewer_id, qa_qc_id, publisher_id, "
               "estimations, pic_estimation, peer_review_estimation, qa_qc_estimation, publish_estimation, "
