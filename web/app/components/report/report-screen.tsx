@@ -26,6 +26,7 @@ export default function ReportScreen() {
       onJob={setJob}
       onBack={() => router.push("/")}
       onReset={() => {
+        if (job.status !== "error" && !window.confirm("Start over? You will lose this report and your review, and have to generate it again.")) return;
         setJob(null);
         router.push("/");
       }}

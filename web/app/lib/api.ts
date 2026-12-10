@@ -198,5 +198,8 @@ export const api = {
     a.click();
     URL.revokeObjectURL(url);
   },
+  amUpload: (week_start: string, data: AmData) =>
+    call<{ url: string; name: string; folder: string; updated: boolean }>("/api/am-report/upload", send("POST", { week_start, data })),
+  uploadDocx: (id: string) => call<{ url: string; name: string; folder: string; updated: boolean }>(`/api/jobs/${id}/upload`, send("POST")),
   chartUrl: (id: string, name: string) => `/api/jobs/${id}/chart/${encodeURIComponent(name)}`,
 };

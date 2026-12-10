@@ -120,7 +120,8 @@ def me(user: dict = Depends(require_user)):
 def logout(request: Request):
     user = sessions.get(request.cookies.get(SESSION_COOKIE))
     sessions.delete(request.cookies.get(SESSION_COOKIE))
-    if user:
+    # people can share one Google account: keep its token while anyone else is still signed in
+    if user and not sessions.signed_in(user["email"]):
         sessions.delete_token(user["email"])
         _forget(user["email"])
     resp = JSONResponse({"ok": True})

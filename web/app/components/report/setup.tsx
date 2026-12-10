@@ -95,6 +95,7 @@ export function Setup({ config, hasReport, onBack, onStart }: { config: Config; 
   }
 
   async function go() {
+    if (hasReport && !window.confirm("Generate a new report? The one in progress and your review of it will be lost.")) return;
     setBusy(true);
     setError("");
     try {

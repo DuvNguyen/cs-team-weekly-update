@@ -3,7 +3,7 @@ import docx
 import pytest
 from fastapi.testclient import TestClient
 
-import am_web, server, sdf, sessions
+import am_web, drive_upload, server, sdf, sessions
 
 PEOPLE = [{"id": "tri", "name": "Le Minh Tri", "department": "DEV", "role": "employee", "expected_hours": 4},
           {"id": "vi", "name": "Vi Nguyen", "department": None, "role": "employee", "expected_hours": 7},
@@ -158,3 +158,65 @@ def test_picture_urls_change_on_every_generate_and_are_not_cached(client):
     second = gen(c).json()["pictures"][0]["url"]
     assert "?v=" in first and first != second               # the browser must refetch after "Generate again"
     assert c.get(first).headers["cache-control"] == "no-store"
+
+
+class FakeDrive:
+    """Just enough of the Drive v3 client: files().list/create/update(...).execute()."""
+    def __init__(self, existing=(), fail=None, day_folder=False):
+        self.existing, self.fail, self.calls, self.day_folder = list(existing), fail, [], day_folder
+
+    def files(self):
+        return self
+
+    def _call(self, kind, result, kw):
+        def execute():
+            if self.fail:
+                raise self.fail
+            self.calls.append((kind, kw))
+            return result
+        return type("Request", (), {"execute": staticmethod(execute)})
+
+    def list(self, **kw):
+        is_folder = "mimeType" in kw["q"]
+        found = ([{"id": "day1"}] if self.day_folder else []) if is_folder else self.existing
+        return self._call("list", {"files": found}, kw)
+
+    def create(self, **kw):
+        return self._call("create", {"id": "new1", "webViewLink": "https://drive/new1"}, kw)
+
+    def update(self, **kw):
+        return self._call("update", {"id": kw["fileId"], "webViewLink": "https://drive/" + kw["fileId"]}, kw)
+
+
+def upload(c, monkeypatch, drive):
+    monkeypatch.setattr(drive_upload, "today", lambda: "2026-12-04")
+    monkeypatch.setattr(drive_upload, "client", lambda user: drive)
+    return c.post("/api/am-report/upload", json={"week_start": "2026-10-19", "data": {}})
+
+
+def test_upload_creates_the_docx_in_the_am_folder(client, monkeypatch):
+    c, _ = client
+    drive = FakeDrive()
+    r = upload(c, monkeypatch, drive)
+    assert r.status_code == 200
+    assert r.json() == {"url": "https://drive/new1", "name": "AM Report 23.10.docx", "folder": "2026-12-04", "updated": False}
+    kind, kw = drive.calls[-1]
+    assert kind == "create" and kw["body"]["parents"] == ["new1"]       # inside the new day folder
+    folder = drive.calls[1][1]["body"]
+    assert folder["name"] == "2026-12-04" and folder["parents"] == [drive_upload.FOLDER_ID]
+    assert kw["body"]["appProperties"] == {"am_week": "2026-10-19"} and kw["media_body"] is not None
+
+
+def test_upload_again_updates_the_same_weeks_file(client, monkeypatch):
+    c, _ = client
+    drive = FakeDrive(existing=[{"id": "old1"}], day_folder=True)
+    r = upload(c, monkeypatch, drive)
+    assert r.json()["updated"] is True and r.json()["url"] == "https://drive/old1"
+    assert [k for k, _ in drive.calls] == ["list", "list", "update"]      # no second folder for the same day
+    assert "2026-10-19" in drive.calls[1][1]["q"]       # matched by week, not by name (the name has no year)
+
+
+def test_upload_failure_is_explained_without_details(client, monkeypatch):
+    c, _ = client
+    r = upload(c, monkeypatch, FakeDrive(fail=RuntimeError("token=abc123 rejected")))
+    assert r.status_code == 502 and "Drive" in r.json()["detail"] and "abc123" not in r.text

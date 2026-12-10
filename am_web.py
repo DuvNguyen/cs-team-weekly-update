@@ -10,9 +10,10 @@ import time
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
+from googleapiclient.http import MediaFileUpload
 from pydantic import BaseModel
 
-import am_bullets, am_docx, am_settings, sdf, workload, workload_pic
+import am_bullets, am_docx, am_settings, drive_upload, sdf, workload, workload_pic
 from auth_web import require_user
 
 OUT_DIR = os.path.join("out", "am-report")
@@ -127,8 +128,8 @@ def get_picture(week: str, name: str):
     return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
-@router.post("/export")
-def export(body: ExportIn):
+def _build(body: ExportIn) -> tuple[dt.date, str]:
+    """Check the form and write the .docx; returns the week's Monday and the file path."""
     monday = _monday(body.week_start)
     data = body.data.model_dump()
     keys = {i["key"] for sec in am_docx.load_template()["sections"] for sub in sec["subsections"] for i in sub["items"]}
@@ -144,5 +145,18 @@ def export(body: ExportIn):
         data[key] = paths
     out = os.path.join(OUT_DIR, f"Account Manager Report {(monday + dt.timedelta(days=4)).strftime('%d.%m')}.docx")
     am_docx.build(out, data)
-    return FileResponse(out, filename=os.path.basename(out),
-                        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    return monday, out
+
+
+@router.post("/export")
+def export(body: ExportIn):
+    _, out = _build(body)
+    return FileResponse(out, filename=os.path.basename(out), media_type=drive_upload.DOCX_TYPE)
+
+
+@router.post("/upload")
+def upload(body: ExportIn, user: dict = Depends(require_user)):
+    monday, out = _build(body)
+    media = MediaFileUpload(out, mimetype=drive_upload.DOCX_TYPE)
+    # one file per week: tagged with the week, because the file name has no year
+    return drive_upload.save(drive_upload.client(user), f"AM Report {(monday + dt.timedelta(days=4)).strftime('%d.%m')}.docx", media, "am_week", monday.isoformat())

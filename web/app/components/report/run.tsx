@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Download } from "lucide-react";
+import { ArrowLeft, Download, Upload } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, type Job, type Voice } from "../../lib/api";
 import { isWorking } from "../../lib/job";
@@ -13,6 +13,8 @@ export function Run({ job, onJob, onBack, onReset }: { job: Job; onJob: (j: Job)
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [saved, setSaved] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [uploaded, setUploaded] = useState<{ url: string; name: string; folder: string; updated: boolean } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [voice, setVoice] = useState<Voice | null>(null);
 
@@ -41,6 +43,20 @@ export function Run({ job, onJob, onBack, onReset }: { job: Job; onJob: (j: Job)
       setSaveError((e as Error).message);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function upload() {
+    setUploading(true);
+    setSaveError("");
+    setUploaded(null);
+    try {
+      setUploaded(await api.uploadDocx(job.id));
+      await refresh();
+    } catch (e) {
+      setSaveError((e as Error).message);
+    } finally {
+      setUploading(false);
     }
   }
 
@@ -110,6 +126,13 @@ export function Run({ job, onJob, onBack, onReset }: { job: Job; onJob: (j: Job)
       {job.error && ready && <Alert>{job.error}</Alert>}
       {saved && <Alert tone="info">Downloaded {saved}. Open a client card to review its email, then download again if anything needs changing.</Alert>}
 
+      {uploaded && (
+        <Alert tone="info">
+          {uploaded.updated ? "Updated" : "Uploaded"} {uploaded.name} in folder {uploaded.folder}.{" "}
+          <a href={uploaded.url} target="_blank" rel="noreferrer" className="font-semibold underline">Open in Drive</a>
+        </Alert>
+      )}
+
       <div className="pointer-events-none fixed inset-x-0 bottom-6 z-[100] flex justify-center px-4">
         <div className="pointer-events-auto flex max-w-full items-center gap-x-5 gap-y-2 rounded-full border border-grey-200 bg-white/95 py-2.5 pl-2.5 pr-6 shadow-[var(--shadow-lg)] backdrop-blur">
           <button type="button" onClick={onBack} className="btn btn-outline">
@@ -119,6 +142,10 @@ export function Run({ job, onJob, onBack, onReset }: { job: Job; onJob: (j: Job)
           <button type="button" disabled={!ready || saving || selected === 0} onClick={download} className="btn btn-primary">
             <Download size={18} />
             {saving ? "Preparing file" : "Download Word file"}
+          </button>
+          <button type="button" disabled={!ready || uploading || selected === 0} onClick={upload} className="btn btn-outline">
+            <Upload size={18} />
+            {uploading ? "Uploading…" : "Upload to Drive"}
           </button>
           <span className="hidden text-sm text-grey-600 sm:inline">{selected} of {job.clients.length} included</span>
           <button type="button" onClick={onReset} className="btn-link whitespace-nowrap text-sm">Start over</button>

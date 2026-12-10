@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, Save, Wand2 } from "lucide-react";
+import { Download, Save, Upload, Wand2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type AmData, type AmItem, type AmPicture, type AmResult, type AmSettings, type AmTemplate } from "../../lib/api";
 import { Alert, Badge } from "../ui/feedback";
@@ -66,10 +66,11 @@ export function AmReport() {
   const [settings, setSettings] = useState<AmSettings | null>(null);
   const [data, setData] = useState<AmData>(EMPTY);
   const [result, setResult] = useState<AmResult | null>(null);
-  const [busy, setBusy] = useState<"" | "fill" | "export" | "save">("");
+  const [busy, setBusy] = useState<"" | "fill" | "export" | "upload" | "save">("");
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const [gen, setGen] = useState(0);
+  const [uploaded, setUploaded] = useState<{ url: string; name: string; folder: string; updated: boolean } | null>(null);
 
   useEffect(() => {
     Promise.all([api.amTemplate(), api.amSettings()])
@@ -82,7 +83,7 @@ export function AmReport() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once
   }, []);
 
-  async function run(kind: "fill" | "export" | "save", job: () => Promise<void>) {
+  async function run(kind: "fill" | "export" | "upload" | "save", job: () => Promise<void>) {
     setBusy(kind);
     setError("");
     try {
@@ -98,6 +99,7 @@ export function AmReport() {
   function chooseWeek(next: "this" | "next") {
     setWhich(next);
     setResult(null);
+    setUploaded(null);
     setData((d) => ({ ...d, dev_pictures: [], seo_pictures: [] }));
   }
 
@@ -110,6 +112,11 @@ export function AmReport() {
       setGen((g) => g + 1);
     });
   const download = () => run("export", () => api.amExport(result?.week_start ?? week, data));
+  const upload = () =>
+    run("upload", async () => {
+      setUploaded(null);
+      setUploaded(await api.amUpload(result?.week_start ?? week, data));
+    });
   const saveSettings = () =>
     settings &&
     run("save", async () => {
@@ -192,9 +199,19 @@ export function AmReport() {
             <Download size={18} />
             {busy === "export" ? "Building…" : "Download .docx"}
           </button>
+          <button type="button" onClick={upload} disabled={busy !== "" || !template} className="btn btn-outline btn-lg">
+            <Upload size={18} />
+            {busy === "upload" ? "Uploading…" : "Upload to Drive"}
+          </button>
         </div>
       </Card>
 
+      {uploaded && (
+        <Alert tone="info">
+          {uploaded.updated ? "Updated" : "Uploaded"} {uploaded.name} in folder {uploaded.folder}.{" "}
+          <a href={uploaded.url} target="_blank" rel="noreferrer" className="font-semibold underline">Open in Drive</a>
+        </Alert>
+      )}
       {result?.warnings.map((w) => (
         <Alert key={w} tone="info">{w}</Alert>
       ))}

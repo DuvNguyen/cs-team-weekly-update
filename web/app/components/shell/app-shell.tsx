@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, type Config, type Job, type Me } from "../../lib/api";
 import { Login } from "../report/login";
 import { Alert, Skeleton } from "../ui/feedback";
@@ -17,11 +17,21 @@ export function useApp(): App {
   return ctx;
 }
 
+// The open report's id, kept in the browser so a refresh can pick it up again from the server.
+const JOB_KEY = "wut_job";
+
 /* Header, sign-in gate and shared state. Layouts persist across navigation, so the job survives page changes. */
 export function AppShell({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [config, setConfig] = useState<Config | null>(null);
-  const [job, setJob] = useState<Job | null>(null);
+  const [job, setJobState] = useState<Job | null>(null);
+  const [jobLost, setJobLost] = useState(false);
+  const setJob = useCallback((j: Job | null) => {
+    if (j) localStorage.setItem(JOB_KEY, j.id);
+    else localStorage.removeItem(JOB_KEY);
+    setJobLost(false);
+    setJobState(j);
+  }, []);
   const [needLogin, setNeedLogin] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -34,9 +44,21 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     api
       .me()
-      .then((m) => {
+      .then(async (m) => {
         setMe(m);
-        return api.config().then(setConfig);
+        // Restore before the pages render, so /report never flashes "No report yet".
+        const id = localStorage.getItem(JOB_KEY);
+        if (id) {
+          try {
+            setJobState(await api.job(id));
+          } catch (e) {
+            if (e instanceof ApiError && e.status === 404) {          // the server was restarted
+              localStorage.removeItem(JOB_KEY);
+              setJobLost(true);
+            }
+          }
+        }
+        setConfig(await api.config());
       })
       .catch((e) => (e instanceof ApiError && e.status === 401 ? setNeedLogin(true) : setLoadError(e.message)));
   }, []);
@@ -66,7 +88,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Skeleton className="h-72 lg:col-span-7" />
           </div>
         ) : (
-          <AppContext.Provider value={{ me, config, job, setJob, refreshConfig: () => api.config().then(setConfig) }}>{children}</AppContext.Provider>
+          <AppContext.Provider value={{ me, config, job, setJob, refreshConfig: () => api.config().then(setConfig) }}>
+            {jobLost && (
+              <div className="mb-8">
+                <Alert tone="info">Your last report is no longer on the server (it was restarted). Please generate it again.</Alert>
+              </div>
+            )}
+            {children}
+          </AppContext.Provider>
         )}
       </main>
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} onChanged={checkSetup} />

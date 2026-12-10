@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowUp, Check, CheckCheck, Pencil, Save, Trash2, Undo2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type ClientRow, type Job, type Part } from "../../lib/api";
 import { Alert, Badge } from "../ui/feedback";
 import { PartTag } from "../ui/part-tag";
@@ -30,6 +30,15 @@ function PartCard({ part, number, total, busy, onPatch, onMove, onMoveTo }: {
   // The typed order: a whole number from 2 (after the greeting) to the one before the sign-off.
   const wanted = /^\d+$/.test(order.trim()) ? Number(order) : NaN;
   const orderOk = !onMoveTo || (wanted >= 2 && wanted <= total - 1);
+
+  // Saved changes survive a refresh; text still being typed does not, so the browser asks first.
+  const unsaved = editing && (title !== part.title || text !== part.text || order !== String(number));
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved]);
 
   async function save() {
     if (title !== part.title || text !== part.text) await onPatch({ title, text });

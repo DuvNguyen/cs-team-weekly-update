@@ -1,9 +1,12 @@
 # server.py — HTTP API for the Next.js UI.   Run:  .venv/bin/uvicorn server:app --port 8000
+import hashlib
+import io
 import threading
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
+from googleapiclient.http import MediaIoBaseUpload
 from pydantic import BaseModel
-import am_web, auth_web, pipeline, seen_tabs, settings_web, tab_order, voice_store
+import am_web, auth_web, drive_upload, pipeline, seen_tabs, settings_web, tab_order, voice_store
 from auth_web import require_user
 
 app = FastAPI(title="Weekly update tool")
@@ -259,20 +262,38 @@ def publish(job_id: str, user: dict = Depends(require_user)):
         raise HTTPException(502, f"Publish failed: {str(e).splitlines()[0][:200]}")
 
 
-@api.post("/api/jobs/{job_id}/export")
-def export(job_id: str, user: dict = Depends(require_user)):
-    job = _job(job_id, user)
+def _word_file(job: dict) -> tuple:
     if job["status"] not in ("ready", "done"):
         raise HTTPException(409, "Report is not ready to export")
     try:
-        data, filename = pipeline.export_docx(job)
+        return pipeline.export_docx(job)
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+@api.post("/api/jobs/{job_id}/export")
+def export(job_id: str, user: dict = Depends(require_user)):
+    data, filename = _word_file(_job(job_id, user))
     return Response(
         data,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@api.post("/api/jobs/{job_id}/upload")
+def upload(job_id: str, user: dict = Depends(require_user)):
+    job = _job(job_id, user)
+    data, filename = _word_file(job)
+    # one file per period and set of clients, so a one-client report never overwrites the full one
+    chosen = sorted(c["name"] for c in pipeline._chosen(job))
+    names = "|".join(chosen)
+    tag = f"{job['start']}_{job['end']}_{hashlib.sha256(names.encode()).hexdigest()[:12]}"
+    media = MediaIoBaseUpload(io.BytesIO(data), mimetype=drive_upload.DOCX_TYPE)
+    # short name for Drive, e.g. "LPE SEO 18.11-01.12.docx"
+    period = "-".join(f"{d[8:10]}.{d[5:7]}" for d in (job["start"], job["end"]))
+    who = chosen[0].replace("/", "-") if len(chosen) == 1 else f"{len(chosen)} clients"
+    return drive_upload.save(drive_upload.client(user), f"{who} SEO {period}.docx", media, "seo_report", tag)
 
 
 app.include_router(auth_web.router)

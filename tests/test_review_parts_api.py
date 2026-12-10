@@ -245,3 +245,20 @@ def test_a_bad_typed_position_or_an_unclear_request_is_refused(api):
     assert api.post(url, json={"position": 5}).status_code == 400            # the sign-off's place
     assert api.post(url, json={}).status_code == 400                         # neither a direction nor a position
     assert api.post(url, json={"direction": "up", "position": 3}).status_code == 400   # both
+
+
+def test_upload_puts_the_word_file_in_drive(api, monkeypatch):
+    import drive_upload
+    from test_am_web import FakeDrive
+    drive = FakeDrive()
+    monkeypatch.setattr(drive_upload, "client", lambda user: drive)
+    job = ready_job(api)
+    assert api.post(f"/api/jobs/{job['id']}/upload").status_code == 400 and not drive.calls     # nothing reviewed yet
+    for kind in ("section", "notes"):
+        patch(api, job, part(job, kind), status="confirmed")
+    r = api.post(f"/api/jobs/{job['id']}/upload")
+    assert r.status_code == 200 and r.json()["name"] == "Alpha SEO 05.10-18.10.docx"
+    kind, kw = drive.calls[-1]
+    assert kind == "create" and kw["body"]["parents"] == ["new1"]
+    # same period and same clients share a tag; another client selection would not overwrite it
+    assert kw["body"]["appProperties"]["seo_report"].startswith("2026-10-05_2026-10-18_")

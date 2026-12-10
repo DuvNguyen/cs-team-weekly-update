@@ -68,6 +68,13 @@ def delete(sid: str | None) -> None:
             _save(data)
 
 
+def signed_in(email: str) -> bool:
+    """Is any unexpired session left for this account?"""
+    with _lock:
+        data = _load()
+    return any(s["email"] == email and s["expires"] > time.time() for s in data.values())
+
+
 # ---- the user's Google tokens (access + refresh), one file per account ----
 
 def _token_file(email: str) -> str:
