@@ -65,3 +65,12 @@ def test_unknown_or_malformed_job_ids_are_404(api):
     assert api.get("/api/jobs/0123456789").status_code == 404
     assert api.get("/api/jobs/..%2F..%2Fconfig").status_code == 404
     assert api.post("/api/jobs/zzzz/clients/Alpha/generate").status_code == 404
+
+
+def test_retry_uses_the_address_fixed_on_the_clients_page(api):
+    job = start(api)
+    rows = [{"name": "Alpha", "property": "sc-domain:a.test", "category": "Retail"},
+            {"name": "Beta", "property": "https://b.test/", "category": "Retail"}]
+    assert api.put("/api/clients", json=rows).status_code == 200
+    c = api.post(f"/api/jobs/{job['id']}/clients/Alpha/retry").json()
+    assert c["property"] == "sc-domain:a.test"

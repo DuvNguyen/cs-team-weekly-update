@@ -262,10 +262,15 @@ def _finish(job: dict) -> None:
 def run_client(job_id: str, name: str) -> dict:
     """Generate (or retry) one client of a saved job and save the result. Returns the client for the browser.
     Raises Busy if another request started it less than STALE_SECONDS ago."""
+    current = {x["name"]: x for x in load_config()["clients"]}
+
     def start(job):
         c = next(x for x in job["clients"] if x["name"] == name)
         if c["status"] == "running" and time.time() - c.get("started", 0) < STALE_SECONDS:
             raise Busy(name)
+        if name in current:                       # a Retry uses the client's address as it is now (fixed on the Clients page)
+            c["property"] = current[name]["property"]
+            c["category"] = current[name].get("category", c["category"])
         c["status"], c["error"], c["started"] = "running", "", time.time()
         n = [x["name"] for x in job["clients"]].index(name) + 1
         job["message"] = f"Client {n}/{len(job['clients'])}: {name}"
