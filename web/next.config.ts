@@ -4,6 +4,8 @@ const API = process.env.WUT_API ?? "http://127.0.0.1:8000";
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  // Locally /api is proxied to FastAPI; generating one client can take a minute (on Vercel, routing skips this proxy).
+  experimental: { proxyTimeout: 300_000 },
   partialPrefetching: true,
   turbopack: {
     rules: {

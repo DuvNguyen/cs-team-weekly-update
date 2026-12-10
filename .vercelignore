@@ -1,0 +1,21 @@
+# Never upload secrets or local state to Vercel (CLI deploys send local files, even gitignored ones).
+.env
+.env.*
+config.json
+client_secret.json
+token.json
+data/
+out/
+.run/
+.venv/
+__pycache__/
+.pytest_cache/
+.gitnexus/
+.superpowers/
+.claude/
+web/node_modules/
+web/.next/
+*.command
+launch-app.sh
+docs/
+tests/

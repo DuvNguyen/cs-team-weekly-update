@@ -8,7 +8,7 @@ import pipeline, seen_tabs, server, sessions, tab_order
 
 @pytest.fixture(autouse=True)
 def data_dir(tmp_path, monkeypatch):
-    monkeypatch.setattr(sessions, "DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("WUT_DATA", str(tmp_path))
 
 
 def test_the_first_time_a_sheet_is_listed_nothing_is_new():

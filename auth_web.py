@@ -9,7 +9,7 @@ from google.oauth2 import id_token
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
 
-import auth, sessions
+import app_config, auth, sessions
 
 # Google adds the identity scopes it grants; don't treat the extra ones as an error.
 os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
@@ -32,14 +32,26 @@ def _public_url() -> str:
 
 
 def _config() -> dict:
-    with open(os.environ.get("WUT_CONFIG", "config.json")) as f:
-        return json.load(f)
+    return app_config.read()
 
 
 def _flow(state: str | None = None) -> Flow:
-    return Flow.from_client_secrets_file(
-        _config()["client_secret_path"], scopes=SCOPES, state=state,
+    secret = app_config.client_secret()
+    if not secret:
+        raise HTTPException(503, "The Google sign-in client is not set up yet.")
+    return Flow.from_client_config(
+        secret, scopes=SCOPES, state=state,
         redirect_uri=f"{_public_url()}/api/auth/callback", autogenerate_code_verifier=True)
+
+
+def _email_allowed(email: str) -> bool:
+    """WUT_ALLOWED_EMAILS and WUT_ALLOWED_DOMAINS (comma-separated) limit who may sign in.
+    When hosted and neither is set, nobody may: a public URL must never be open to any Google account."""
+    emails = [e.strip().lower() for e in os.environ.get("WUT_ALLOWED_EMAILS", "").split(",") if e.strip()]
+    domains = [d.strip().lower() for d in os.environ.get("WUT_ALLOWED_DOMAINS", "").split(",") if d.strip()]
+    if not emails and not domains:
+        return not os.environ.get("VERCEL")
+    return email in emails or email.split("@")[-1] in domains
 
 
 def _cookie(resp, key: str, value: str, max_age: int) -> None:
@@ -93,8 +105,7 @@ def callback(request: Request, code: str | None = None, state: str | None = None
     if not set(DATA_SCOPES) <= set(creds.scopes or []):
         return _redirect_clear("scopes")                            # user unticked a permission
     email = claims.get("email", "").lower()
-    allowed = [d.strip().lower() for d in os.environ.get("WUT_ALLOWED_DOMAINS", "").split(",") if d.strip()]
-    if not email or not claims.get("email_verified") or (allowed and email.split("@")[-1] not in allowed):
+    if not email or not claims.get("email_verified") or not _email_allowed(email):
         return _redirect_clear("domain")
     sessions.save_token(email, creds.to_json())
     sid = sessions.create({"email": email, "name": claims.get("name", email), "picture": claims.get("picture", "")})

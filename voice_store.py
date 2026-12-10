@@ -4,11 +4,10 @@
 # voice.py stays as the factory default ("Reset" rebuilds the single original style from it).
 # report.build_prompt reads voice.VOICE / voice.EXAMPLES, so pipeline swaps those two strings (under a lock)
 # for the style a job uses; render() turns one style into them.
-import datetime, json, os, re, secrets, threading
+import datetime, json, re, secrets
 
-import sessions, voice
+import store, voice
 
-_lock = threading.Lock()
 SOURCES = ("email", "ai", "you")        # where a section's heading / instruction came from: the email, an AI draft, or the user
 _ORIG_VOICE, _ORIG_EXAMPLES = voice.VOICE, voice.EXAMPLES      # factory text, captured at import
 LIMITS = {"name": 60, "persona": 1000, "rule": 500, "example": 3000, "rules": 40, "examples": 10, "styles": 20, "email": 6000, "sections": 12, "section_title": 120, "section_text": 600}
@@ -44,16 +43,13 @@ def default() -> dict:
     return {"styles": [default_style()], "default_id": "default"}
 
 
-def _path() -> str:
-    os.makedirs(sessions.DATA_DIR, mode=0o700, exist_ok=True)
-    return os.path.join(sessions.DATA_DIR, "voice.json")
+KEY = "voice.json"
 
 
 def load() -> dict:
     try:
-        with open(_path()) as f:
-            v = json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
+        v = json.loads(store.get(KEY) or "")
+    except ValueError:
         return default()
     if "styles" not in v:                                   # first version stored one style at the top level
         v = {"styles": [{"id": "default", "name": "Mimi", **{k: v[k] for k in ("persona", "style", "avoid", "examples") if k in v}}],
@@ -148,21 +144,12 @@ def render_structure(s: dict, start: datetime.date, end: datetime.date) -> str:
 
 def save(v: dict) -> dict:
     v = validate(v)
-    with _lock:
-        tmp = _path() + ".tmp"
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            json.dump(v, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, _path())
+    store.put(KEY, json.dumps(v, ensure_ascii=False, indent=2))
     return v
 
 
 def reset() -> dict:
-    with _lock:
-        try:
-            os.remove(_path())
-        except FileNotFoundError:
-            pass
+    store.delete(KEY)
     return load()
 
 

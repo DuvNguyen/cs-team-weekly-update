@@ -150,6 +150,8 @@ export const api = {
     call<{ client: ClientRow; confirmed: number; with_warnings: number }>(`/api/jobs/${id}/clients/${encodeURIComponent(name)}/parts/confirm-all`, send("POST")),
   patch: (id: string, name: string, b: { body?: string; include?: boolean }) =>
     call<ClientRow>(`/api/jobs/${id}/clients/${encodeURIComponent(name)}`, send("PATCH", b)),
+  generate: (id: string, name: string) =>
+    call<ClientRow>(`/api/jobs/${id}/clients/${encodeURIComponent(name)}/generate`, send("POST")),
   retry: (id: string, name: string) =>
     call<ClientRow>(`/api/jobs/${id}/clients/${encodeURIComponent(name)}/retry`, send("POST")),
   regenerate: (id: string, name: string, prompt: string, style_id?: string) =>

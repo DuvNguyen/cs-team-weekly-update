@@ -1,6 +1,6 @@
 # am_settings.py — who signs the AM report and whose workload rows go in it. Lives in data/ next to voice.json.
-import json, os
-import sessions
+import json
+import store
 
 DEFAULTS = {"submitter": "Nguyen", "reviewer": "Jonas (COO)",
             "dev_roster": ["Le Minh Tri", "Vi Nguyen"],
@@ -8,17 +8,14 @@ DEFAULTS = {"submitter": "Nguyen", "reviewer": "Jonas (COO)",
 MAX_TEXT, MAX_PEOPLE = 80, 20
 
 
-def _path() -> str:
-    os.makedirs(sessions.DATA_DIR, mode=0o700, exist_ok=True)
-    return os.path.join(sessions.DATA_DIR, "am_settings.json")
+KEY = "am_settings.json"
 
 
 def load() -> dict:
     try:
-        with open(_path()) as f:
-            saved = json.load(f)
+        saved = json.loads(store.get(KEY) or "")
         return {k: saved[k] if isinstance(saved.get(k), type(v)) else v for k, v in DEFAULTS.items()}
-    except (FileNotFoundError, json.JSONDecodeError, AttributeError):
+    except (ValueError, AttributeError):
         return json.loads(json.dumps(DEFAULTS))
 
 
@@ -40,5 +37,5 @@ def _roster(value, field: str) -> list[str]:
 def save(data: dict) -> dict:
     clean = {"submitter": _text(data.get("submitter"), "Submitter"), "reviewer": _text(data.get("reviewer"), "Reviewer"),
              "dev_roster": _roster(data.get("dev_roster"), "Developers"), "seo_roster": _roster(data.get("seo_roster"), "SEO team")}
-    sessions._write_private(_path(), json.dumps(clean, ensure_ascii=False, indent=2))
+    store.put(KEY, json.dumps(clean, ensure_ascii=False, indent=2))
     return clean

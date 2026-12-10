@@ -9,14 +9,15 @@ import re
 import time
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from googleapiclient.http import MediaFileUpload
 from pydantic import BaseModel
 
-import am_bullets, am_docx, am_settings, drive_upload, sdf, workload, workload_pic
+import am_bullets, am_docx, am_settings, drive_upload, sdf, store, workload, workload_pic
 from auth_web import require_user
 
-OUT_DIR = os.path.join("out", "am-report")
+OUT_DIR = os.path.join(store.out_dir(), "am-report")
+PICTURE_DAYS = 30                       # pictures are kept in the store this long, so any server can serve them
 MAX_ANSWER = 5000
 NAME_RE = re.compile(r"^[a-z0-9-]+\.png$")
 log = logging.getLogger("am_web")
@@ -54,6 +55,10 @@ def _monday(value: str) -> dt.date:
 
 def _folder(monday: dt.date) -> str:
     return os.path.join(OUT_DIR, monday.isoformat())
+
+
+def _picture_key(monday: dt.date, name: str) -> str:
+    return f"am-pictures/{monday.isoformat()}/{name}"
 
 
 @router.get("/template")
@@ -102,7 +107,9 @@ def generate(body: GenerateIn):
         for i, person in enumerate(matched, 1):
             days = days_of.get(person["id"]) or {monday + dt.timedelta(days=n): 0.0 for n in range(5)}
             fname = f"{section}-{i}.png"
-            workload_pic.render_row(person["name"], person["expected_hours"], days, os.path.join(folder, fname), caption=label)
+            path = workload_pic.render_row(person["name"], person["expected_hours"], days, os.path.join(folder, fname), caption=label)
+            with open(path, "rb") as f:
+                store.put_bytes(_picture_key(monday, fname), f.read(), ttl_days=PICTURE_DAYS)
             names[key].append(fname)
             pictures.append({"section": section, "person": person["name"], "name": fname,
                              "url": f"/api/am-report/pictures/{monday.isoformat()}/{fname}?v={version}"})
@@ -122,10 +129,12 @@ def get_picture(week: str, name: str):
         monday = dt.date.fromisoformat(week)
     except ValueError:
         raise HTTPException(404, "Unknown picture")
-    path = os.path.join(_folder(monday), name)
-    if monday.isoformat() != week or not NAME_RE.match(name) or not os.path.isfile(path):
+    if monday.isoformat() != week or not NAME_RE.match(name):
         raise HTTPException(404, "Unknown picture")
-    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-store"})
+    data = store.get_bytes(_picture_key(monday, name))
+    if data is None:
+        raise HTTPException(404, "Unknown picture")
+    return Response(data, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 def _build(body: ExportIn) -> tuple[dt.date, str]:
@@ -138,11 +147,16 @@ def _build(body: ExportIn) -> tuple[dt.date, str]:
     for key in ("dev_pictures", "seo_pictures"):
         paths = []
         for name in data[key]:
-            path = os.path.join(_folder(monday), name)
-            if not NAME_RE.match(name) or not os.path.isfile(path):
+            png = store.get_bytes(_picture_key(monday, name)) if NAME_RE.match(name) else None
+            if png is None:
                 raise HTTPException(400, "Unknown picture. Generate the report again.")
+            path = os.path.join(_folder(monday), name)            # this server may not have drawn it: write it out
+            os.makedirs(_folder(monday), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(png)
             paths.append(path)
         data[key] = paths
+    os.makedirs(OUT_DIR, exist_ok=True)
     out = os.path.join(OUT_DIR, f"Account Manager Report {(monday + dt.timedelta(days=4)).strftime('%d.%m')}.docx")
     am_docx.build(out, data)
     return monday, out

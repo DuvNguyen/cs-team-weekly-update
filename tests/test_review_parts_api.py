@@ -11,17 +11,19 @@ def api(tmp_path, monkeypatch):
     cfg = tmp_path / "config.json"
     cfg.write_text(json.dumps({"clients": [{"property": "https://a.test/", "name": "Alpha", "category": "Retail", "contact": "Sarah"}],
                                "seo_sheet_tab": "", "sender": "Mimi Pham", "gemini_api_key": "x"}))
-    monkeypatch.setattr(pipeline, "CONFIG_PATH", str(cfg))
+    monkeypatch.setenv("WUT_CONFIG", str(cfg))
     monkeypatch.setattr(pipeline, "DEMO", True)
     monkeypatch.setattr(pipeline, "OUT_DIR", str(tmp_path / "out"))
-    monkeypatch.setattr(sessions, "DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("WUT_DATA", str(tmp_path / "data"))
     monkeypatch.setenv("WUT_DEMO", "1")
     return TestClient(server.app)
 
 
 def ready_job(api):
     job = api.post("/api/jobs", json={"tab": "", "clients": ["Alpha"], "start": "2026-10-05", "end": "2026-10-18"}).json()
-    for _ in range(100):
+    for c in job["clients"]:                                     # the browser asks for each client in turn
+        assert api.post(f"/api/jobs/{job['id']}/clients/{c['name']}/generate").status_code == 200
+    for _ in range(1):
         j = api.get(f"/api/jobs/{job['id']}").json()
         if j["status"] == "ready":
             return j
@@ -75,7 +77,7 @@ def test_deleting_the_notes_part_removes_it_from_the_email(api):
 def test_a_flagged_part_can_be_confirmed_on_purpose_and_still_shows_its_warning(api):
     job = ready_job(api)
     sec = part(job, "section")
-    pipeline.JOBS[job["id"]]["clients"][0]["parts"][1]["text"] = "We improved site speed by 40%."      # as if Gemini had written it
+    pipeline.change_job(job["id"], lambda j: j["clients"][0]["parts"][1].update(text="We improved site speed by 40%."))      # as if Gemini had written it
     c = patch(api, job, sec, status="confirmed").json()
     got = next(p for p in c["parts"] if p["id"] == sec["id"])
     assert got["status"] == "confirmed" and got["check"]["flags"]
@@ -97,7 +99,7 @@ def test_the_check_is_recomputed_from_the_current_text(api):
 
 def test_confirm_all_endpoint_confirms_every_part_and_counts_the_warnings(api):
     job = ready_job(api)
-    pipeline.JOBS[job["id"]]["clients"][0]["parts"][1]["text"] = "We improved site speed by 40%."      # one flagged part
+    pipeline.change_job(job["id"], lambda j: j["clients"][0]["parts"][1].update(text="We improved site speed by 40%."))      # one flagged part
     r = api.post(f"/api/jobs/{job['id']}/clients/Alpha/parts/confirm-all")
     assert r.status_code == 200
     body = r.json()
@@ -137,7 +139,7 @@ def test_the_sheets_trends_show_up_for_review_and_only_join_the_email_when_confi
 def test_the_client_says_why_it_has_no_trends(api, status, expected):
     job = ready_job(api)
     assert job["clients"][0]["trends_note"] == ""                           # demo data has trends: nothing to say
-    pipeline.JOBS[job["id"]]["_ctx"]["Alpha"]["trends_status"] = status
+    pipeline.change_job(job["id"], lambda j: j["_ctx"]["Alpha"].update(trends_status=status))
     note = api.get(f"/api/jobs/{job['id']}").json()["clients"][0]["trends_note"]
     assert expected in note
 
@@ -212,7 +214,7 @@ def test_confirm_all_puts_the_confirmed_trends_into_the_email_text_everywhere(ap
     body = api.post(f"/api/jobs/{job['id']}/clients/Alpha/parts/confirm-all").json()["client"]["body"]
     assert trends in body                                                       # the text shown on the card
     assert trends in api.get(f"/api/jobs/{job['id']}").json()["clients"][0]["body"]
-    assert trends in pipeline.current_body(pipeline.JOBS[job["id"]]["clients"][0])   # what a Google Doc publish uses
+    assert trends in pipeline.current_body(pipeline.get_job(job["id"])["clients"][0])   # what a Google Doc publish uses
     assert trends in [p.text for p in export_paragraphs(api, job)]                  # what the Word file uses
 
 

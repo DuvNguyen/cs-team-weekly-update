@@ -1,9 +1,11 @@
 # server.py — HTTP API for the Next.js UI.   Run:  .venv/bin/uvicorn server:app --port 8000
+import os
+if os.environ.get("VERCEL"):                       # only /tmp is writable on Vercel; matplotlib keeps its font cache there
+    os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
 import hashlib
 import io
-import threading
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import JSONResponse, Response
 from googleapiclient.http import MediaIoBaseUpload
 from pydantic import BaseModel
 import am_web, auth_web, drive_upload, pipeline, seen_tabs, settings_web, tab_order, voice_store
@@ -54,11 +56,23 @@ class Regen(BaseModel):
     style_id: str | None = None
 
 
-def _job(job_id: str, user: dict) -> dict:
-    job = pipeline.JOBS.get(job_id)
+def _owner(job: dict | None, user: dict) -> dict:
     if not job or job.get("_email") != (None if pipeline.DEMO else user["email"]):
         raise HTTPException(404, "Unknown job")
     return job
+
+
+def _job(job_id: str, user: dict) -> dict:
+    return _owner(pipeline.get_job(job_id), user)
+
+
+def _change(job_id: str, user: dict, fn):
+    """Edit a saved job in one step: fn(job) runs under the job's lock; its result is returned."""
+    _job(job_id, user)                                   # 404 before taking the lock
+    try:
+        return pipeline.change_job(job_id, lambda job: fn(_owner(job, user)))
+    except KeyError:
+        raise HTTPException(404, "Unknown job")
 
 
 def _client(job: dict, name: str) -> dict:
@@ -182,69 +196,77 @@ def get_job(job_id: str, user: dict = Depends(require_user)):
 def get_chart(job_id: str, name: str, user: dict = Depends(require_user)):
     job = _job(job_id, user)
     _client(job, name)
-    return FileResponse(pipeline.chart_path(job, name), media_type="image/png")
+    data = pipeline.chart_bytes(job, name)
+    if data is None:
+        raise HTTPException(404, "No chart for this client yet")
+    return Response(data, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
 
 @api.patch("/api/jobs/{job_id}/clients/{name}")
 def patch_client(job_id: str, name: str, patch: ClientPatch, user: dict = Depends(require_user)):
-    c = _client(_job(job_id, user), name)
-    if patch.body is not None:
-        c["body"], c["parts"] = patch.body, []              # a hand-written body replaces the reviewed parts
-    if patch.include is not None:
-        c["include"] = patch.include
-    return pipeline.client_view(_job(job_id, user), c)
+    def edit(job):
+        c = _client(job, name)
+        if patch.body is not None:
+            c["body"], c["parts"] = patch.body, []              # a hand-written body replaces the reviewed parts
+        if patch.include is not None:
+            c["include"] = patch.include
+        return pipeline.client_view(job, c)
+    return _change(job_id, user, edit)
 
 
 @api.patch("/api/jobs/{job_id}/clients/{name}/parts/{part_id}")
 def patch_part(job_id: str, name: str, part_id: str, patch: PartPatch, user: dict = Depends(require_user)):
-    job = _job(job_id, user)
-    _client(job, name)
-    try:
+    def edit(job):
+        _client(job, name)
         return pipeline.update_client_part(job, name, part_id, patch.model_dump(exclude_none=True))
+    try:
+        return _change(job_id, user, edit)
     except ValueError as e:
         raise HTTPException(409 if "not in the sources" in str(e) else 400, str(e))
 
 
 @api.post("/api/jobs/{job_id}/clients/{name}/parts/{part_id}/move")
 def move_part(job_id: str, name: str, part_id: str, body: MoveIn, user: dict = Depends(require_user)):
-    job = _job(job_id, user)
-    _client(job, name)
-    try:
+    def edit(job):
+        _client(job, name)
         return pipeline.move_client_part(job, name, part_id, body.direction, body.position)
+    try:
+        return _change(job_id, user, edit)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
 
 @api.post("/api/jobs/{job_id}/clients/{name}/parts/confirm-all")
 def confirm_all_parts(job_id: str, name: str, user: dict = Depends(require_user)):
-    job = _job(job_id, user)
-    _client(job, name)
-    try:
+    def edit(job):
+        _client(job, name)
         return pipeline.confirm_all_parts(job, name)
+    try:
+        return _change(job_id, user, edit)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
 
+@api.post("/api/jobs/{job_id}/clients/{name}/generate")
 @api.post("/api/jobs/{job_id}/clients/{name}/retry")
-def retry(job_id: str, name: str, user: dict = Depends(require_user)):
-    job = _job(job_id, user)
-    c = _client(job, name)
-    c["status"] = "running"
-    threading.Thread(target=pipeline.retry_client, args=(job, name), daemon=True).start()
-    return pipeline.client_view(job, c)
+def generate_client(job_id: str, name: str, user: dict = Depends(require_user)):
+    """Generate one client (the browser calls this for each client in turn), or retry it. Takes up to a minute."""
+    _client(_job(job_id, user), name)
+    try:
+        return pipeline.run_client(job_id, name)
+    except pipeline.Busy:
+        raise HTTPException(409, "This client is already being generated.")
 
 
 @api.post("/api/jobs/{job_id}/clients/{name}/regenerate")
 def regenerate(job_id: str, name: str, body: Regen, user: dict = Depends(require_user)):
-    job = _job(job_id, user)
-    c = _client(job, name)
+    _client(_job(job_id, user), name)
     try:
-        pipeline.regenerate_client(job, name, body.prompt, body.style_id)
+        return pipeline.regenerate(job_id, name, body.prompt, body.style_id)
     except auth_web.NotSignedIn:
         raise
     except Exception as e:
         raise HTTPException(502, str(e).splitlines()[0][:200])
-    return pipeline.client_view(job, c)
 
 
 @api.post("/api/jobs/{job_id}/publish")
@@ -253,7 +275,9 @@ def publish(job_id: str, user: dict = Depends(require_user)):
     if job["status"] not in ("ready", "done"):
         raise HTTPException(409, "Report is not ready to publish")
     try:
-        return {"doc_url": pipeline.publish(job)}
+        url = pipeline.publish(job)
+        _change(job_id, user, lambda j: j.update(doc_url=url, status="done", message="Report created."))
+        return {"doc_url": url}
     except ValueError as e:
         raise HTTPException(400, str(e))
     except auth_web.NotSignedIn:

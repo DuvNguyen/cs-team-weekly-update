@@ -1,6 +1,6 @@
 # Plan: host the weekly update tool on Vercel
 
-Status: **draft, waiting for approval.** Hosting is planned for the week of 7 December 2026.
+Status: **implemented 2026-12-10 on branch `vercel-deploy`** (one Vercel project using Services instead of two projects). See HANDOVER.md, "Hosting on Vercel".
 
 ## Goal
 Vi and Mimi open a web link and use the tool. A push to GitHub updates it. Nobody pulls code onto a laptop.

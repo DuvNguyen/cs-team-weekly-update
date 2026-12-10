@@ -2,29 +2,66 @@
 # generate: per client, fetch GSC data, draw the chart, write the summary (nothing is created in Google).
 # publish:  create the Google Doc from the (possibly edited) previews.
 # Set WUT_DEMO=1 to run the whole flow on fake data, without Google or Gemini.
-import datetime, io, json, os, re, threading, time, uuid
+import copy, datetime, io, json, os, re, threading, time, uuid
 from dotenv import load_dotenv
 
 load_dotenv()   # .env next to this file; real environment variables win
 
-import auth, auth_web, chart, email_parts, provenance, dates, gsc, report, trends, updates, voice, voice_store
+import app_config, auth, auth_web, chart, store, email_parts, provenance, dates, gsc, report, trends, updates, voice, voice_store
 from googleapiclient.discovery import build
 from google import genai
 
 DEMO = os.environ.get("WUT_DEMO") == "1"
-CONFIG_PATH = os.environ.get("WUT_CONFIG", "config.json")
-OUT_DIR = "out"
+OUT_DIR = store.out_dir()
+JOB_DAYS = 30            # a report stays openable this long
+STALE_SECONDS = 330     # a client "running" longer than this was cut off (tab closed, function timed out): run it again
 
 _voice_lock = threading.Lock()    # report.build_prompt reads the voice from module globals, so swap + build is one step
 _api_lock = threading.Lock()      # googleapiclient/httplib2 clients are not thread-safe
 _svc: dict = {}
 _svc_lock = threading.Lock()
-JOBS: dict = {}
+
+
+class Busy(Exception):
+    """Another request is generating this client right now."""
+
+
+def _job_key(job_id: str) -> str:
+    if not re.fullmatch(r"[0-9a-f]{10}", job_id or ""):
+        raise KeyError(job_id)
+    return f"jobs/{job_id}.json"
+
+
+def get_job(job_id: str) -> dict | None:
+    try:
+        text = store.get(_job_key(job_id))
+    except KeyError:
+        return None
+    return json.loads(text) if text else None
+
+
+def save_job(job: dict) -> None:
+    store.put(_job_key(job["id"]), json.dumps(job, ensure_ascii=False), ttl_days=JOB_DAYS)
+
+
+def change_job(job_id: str, fn):
+    """Apply fn(job) to the saved job as one step (no other request can write in between); returns what fn returned.
+    If fn raises, nothing is saved."""
+    out = {}
+
+    def apply(text):
+        if not text:
+            raise KeyError(job_id)
+        job = json.loads(text)
+        out["value"] = fn(job)
+        return json.dumps(job, ensure_ascii=False)
+
+    store.update(_job_key(job_id), apply, ttl_days=JOB_DAYS)
+    return out.get("value")
 
 
 def load_config() -> dict:
-    with open(CONFIG_PATH) as f:
-        config = json.load(f)
+    config = app_config.read()
     config["gemini_api_key"] = os.environ.get("GEMINI_API_KEY", config.get("gemini_api_key", ""))
     return config
 
@@ -41,11 +78,7 @@ def public_config() -> dict:
 
 
 def save_clients(clients: list) -> None:
-    with open(CONFIG_PATH) as f:
-        config = json.load(f)
-    config["clients"] = clients
-    with open(CONFIG_PATH, "w") as f:
-        json.dump(config, f, indent=2, ensure_ascii=False)
+    app_config.update(lambda config: config.__setitem__("clients", clients))
 
 
 def services(config: dict, email: str | None = None):
@@ -191,6 +224,8 @@ def _natural_trends(gemini, style: dict, name: str, text: str) -> str:
 
 
 def new_job(tab: str, client_names: list, start: str, end: str, email: str | None = None, style_id: str | None = None) -> dict:
+    """Make the job and read what every client shares (the SEO sheet tab, industry trends). The browser then asks
+    for each client in turn with run_client, so no request runs longer than one client."""
     config = load_config()
     style = voice_store.get_style(style_id)
     by_name = {c["name"]: c for c in config["clients"]}
@@ -201,37 +236,67 @@ def new_job(tab: str, client_names: list, start: str, end: str, email: str | Non
                         "status": "pending", "error": "", "include": True,
                         "totals": None, "prev_totals": None, "body": "", "has_chart": False,
                         "style_id": style["id"], "style_name": style["name"]})
-    job = {"id": uuid.uuid4().hex[:10], "status": "queued", "message": "Queued",
+    job = {"id": uuid.uuid4().hex[:10], "status": "running", "message": "Reading SEO sheet…",
            "tab": tab, "start": start, "end": end, "clients": clients,
            "doc_url": "", "error": "", "_rows": [], "_trends": {}, "_email": email}
-    JOBS[job["id"]] = job
-    threading.Thread(target=_run, args=(job,), daemon=True).start()
+    try:
+        svc = None if DEMO else services(config, email)
+        _load_sheet(job, config, svc)
+        _load_trends(job, config, svc)
+        if job["message"] == "Reading SEO sheet…":
+            job["message"] = "Generating…"
+    except auth_web.NotSignedIn:
+        raise
+    except Exception as e:
+        job["status"], job["error"], job["message"] = "error", str(e).splitlines()[0][:1000], "Failed"
+    save_job(job)
+    store.maybe_sweep()
     return job
+
+
+def _finish(job: dict) -> None:
+    if job["status"] == "running" and not any(c["status"] in ("pending", "running") for c in job["clients"]):
+        job["status"], job["message"] = "ready", "Review the previews, then publish."
+
+
+def run_client(job_id: str, name: str) -> dict:
+    """Generate (or retry) one client of a saved job and save the result. Returns the client for the browser.
+    Raises Busy if another request started it less than STALE_SECONDS ago."""
+    def start(job):
+        c = next(x for x in job["clients"] if x["name"] == name)
+        if c["status"] == "running" and time.time() - c.get("started", 0) < STALE_SECONDS:
+            raise Busy(name)
+        c["status"], c["error"], c["started"] = "running", "", time.time()
+        n = [x["name"] for x in job["clients"]].index(name) + 1
+        job["message"] = f"Client {n}/{len(job['clients'])}: {name}"
+        return copy.deepcopy(job)
+
+    job = change_job(job_id, start)
+    c = next(x for x in job["clients"] if x["name"] == name)
+    config = load_config()
+    try:
+        svc = None if DEMO else services(config, job["_email"])
+    except BaseException:
+        change_job(job_id, lambda j: next(x for x in j["clients"] if x["name"] == name).update(status="pending"))
+        raise
+    generate_client(job, c, config, svc)              # never raises: a failure is kept on the client
+    ctx = job.get("_ctx", {}).get(name)
+
+    def finish(saved):
+        i = [x["name"] for x in saved["clients"]].index(name)
+        saved["clients"][i] = c
+        if ctx is not None:
+            saved.setdefault("_ctx", {})[name] = ctx
+        _finish(saved)
+        return client_view(saved, c)
+
+    return change_job(job_id, finish)
 
 
 def view(job: dict) -> dict:
     out = {k: v for k, v in job.items() if not k.startswith("_")}
     out["clients"] = [client_view(job, c) for c in job["clients"]]
     return out
-
-
-def _run(job: dict) -> None:
-    try:
-        config = load_config()
-        svc = None
-        if not DEMO:
-            job["status"], job["message"] = "signing_in", "Connecting to Google…"
-            svc = services(config, job["_email"])
-        job["status"], job["message"] = "running", "Reading SEO sheet…"
-        _load_sheet(job, config, svc)
-        _load_trends(job, config, svc)
-        os.makedirs(OUT_DIR, exist_ok=True)
-        for i, c in enumerate(job["clients"], 1):
-            job["message"] = f"Client {i}/{len(job['clients'])}: {c['name']}"
-            generate_client(job, c, config, svc)
-        job["status"], job["message"] = "ready", "Review the previews, then publish."
-    except Exception as e:
-        job["status"], job["error"], job["message"] = "error", str(e), "Failed"
 
 
 def _load_sheet(job, config, svc):
@@ -289,7 +354,9 @@ def generate_client(job: dict, c: dict, config: dict, svc) -> None:
                 prev = gsc.fetch(svc["webmasters"], c["property"], pstart, pend)
             summary = None
         os.makedirs(OUT_DIR, exist_ok=True)
-        chart.render(series, f"{c['name']} — {c['property']}", chart_path(job, c["name"]))
+        path = chart.render(series, f"{c['name']} — {c['property']}", chart_path(job, c["name"])) or chart_path(job, c["name"])
+        with open(path, "rb") as f:
+            store.put_bytes(_chart_key(job, c["name"]), f.read(), ttl_days=JOB_DAYS)
         if summary is None:
             prompt = _prompt(style, c["name"], c["category"], series, prev, this_week, next_week, start, end, sheet_trends)
             with _api_lock:
@@ -405,16 +472,51 @@ def regenerate_client(job: dict, name: str, instruction: str, style_id: str | No
     _assemble(config, cfg, c, summary, ctx)
 
 
+def _safe(name: str) -> str:
+    return "".join(ch if ch.isalnum() else "_" for ch in name)
+
+
 def chart_path(job: dict, name: str) -> str:
-    safe = "".join(ch if ch.isalnum() else "_" for ch in name)
-    return os.path.join(OUT_DIR, f"{job['id']}_{safe}.png")
+    """Scratch file for a client's chart on this server. The lasting copy is in the store (chart_bytes)."""
+    return os.path.join(OUT_DIR, f"{job['id']}_{_safe(name)}.png")
 
 
-def retry_client(job: dict, name: str) -> None:
+def _chart_key(job: dict, name: str) -> str:
+    return f"charts/{job['id']}_{_safe(name)}.png"
+
+
+def chart_bytes(job: dict, name: str) -> bytes | None:
+    return store.get_bytes(_chart_key(job, name))
+
+
+def chart_file(job: dict, name: str) -> str:
+    """A local file of the chart (written from the store when this server did not draw it)."""
+    path = chart_path(job, name)
+    data = chart_bytes(job, name)
+    if data is None:
+        raise ValueError(f"The chart for {name} is gone. Retry that client.")
+    os.makedirs(OUT_DIR, exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(data)
+    return path
+
+
+def regenerate(job_id: str, name: str, instruction: str, style_id: str | None = None) -> dict:
+    """regenerate_client on a saved job: the slow Gemini call runs outside the lock, then the new email is saved."""
+    job = get_job(job_id)
+    if job is None:
+        raise KeyError(job_id)
+    regenerate_client(job, name, instruction, style_id)
     c = next(x for x in job["clients"] if x["name"] == name)
-    config = load_config()
-    svc = None if DEMO else services(config, job["_email"])
-    generate_client(job, c, config, svc)
+
+    def save(saved):
+        s = next(x for x in saved["clients"] if x["name"] == name)
+        for k in ("style_id", "style_name", "parts", "body"):
+            if k in c:
+                s[k] = c[k]
+        return client_view(saved, s)
+
+    return change_job(job_id, save)
 
 
 def publish(job: dict) -> str:
@@ -434,7 +536,7 @@ def publish(job: dict) -> str:
                 for i, c in enumerate(chosen, 1):
                     job["message"] = f"Adding {c['name']} ({i}/{len(chosen)})"
                     report.append_client(svc["docs"], svc["drive"], doc_id, c["name"],
-                                         chart_path(job, c["name"]), current_body(c),
+                                         chart_file(job, c["name"]), current_body(c),
                                          config["drive_folder_id"], c["category"],
                                          headings=tuple(p["title"] for p in email_parts.kept(c.get("parts", [])) if p["title"]))
             job["doc_url"] = report.doc_url(doc_id)
@@ -491,7 +593,10 @@ def export_docx(job: dict) -> tuple:
         doc.add_heading(c["name"], level=1)
         if c["category"]:
             doc.add_paragraph(c["category"])
-        doc.add_picture(chart_path(job, c["name"]), width=Inches(6.3))
+        png = chart_bytes(job, c["name"])
+        if png is None:
+            raise ValueError(f"The chart for {c['name']} is gone. Retry that client.")
+        doc.add_picture(io.BytesIO(png), width=Inches(6.3))
         if c.get("parts"):
             for part in email_parts.kept(c["parts"]):
                 if part["title"]:                                           # section heading in bold, kept with its text

@@ -12,10 +12,10 @@ def api(tmp_path, monkeypatch):
     cfg.write_text(json.dumps({"clients": [{"property": "https://benjaminsharvell.com/", "name": "Benjamin Sharvell", "category": "Fund raise"},
                                            {"property": "https://b.test/", "name": "Beta", "category": "Retail", "contact": "Sarah"}],
                                "seo_sheet_tab": "", "sender": "Mimi Pham", "gemini_api_key": "x"}))
-    monkeypatch.setattr(pipeline, "CONFIG_PATH", str(cfg))
+    monkeypatch.setenv("WUT_CONFIG", str(cfg))
     monkeypatch.setattr(pipeline, "DEMO", True)
     monkeypatch.setattr(pipeline, "OUT_DIR", str(tmp_path / "out"))
-    monkeypatch.setattr(sessions, "DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("WUT_DATA", str(tmp_path / "data"))
     monkeypatch.setenv("WUT_DEMO", "1")
     return TestClient(server.app), cfg
 
@@ -30,7 +30,9 @@ def save(api, rows):
 
 def greeting(api, name):
     job = api.post("/api/jobs", json={"tab": "", "clients": [name], "start": "2026-10-05", "end": "2026-10-18"}).json()
-    for _ in range(100):
+    for c in job["clients"]:                                     # the browser asks for each client in turn
+        assert api.post(f"/api/jobs/{job['id']}/clients/{c['name']}/generate").status_code == 200
+    for _ in range(1):
         j = api.get(f"/api/jobs/{job['id']}").json()
         if j["status"] == "ready":
             return next(p for p in j["clients"][0]["parts"] if p["kind"] == "greeting")["text"]

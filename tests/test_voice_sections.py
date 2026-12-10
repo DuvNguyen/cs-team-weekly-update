@@ -27,7 +27,7 @@ def test_unknown_or_missing_source_tags_become_empty():
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("WUT_DEMO", "1")                # passes the sign-in gate
     monkeypatch.setattr(pipeline, "DEMO", True)        # no Gemini calls (this flag is read once, at import)
-    monkeypatch.setattr(sessions, "DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("WUT_DATA", str(tmp_path))
     return TestClient(server.app)
 
 

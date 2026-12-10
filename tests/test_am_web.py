@@ -17,7 +17,7 @@ TASKS = [{"id": "t1", "name": "Fix header", "status": "In Progress", "project_id
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("WUT_DEMO", "1")                              # passes the sign-in gate
-    monkeypatch.setattr(sessions, "DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("WUT_DATA", str(tmp_path / "data"))
     monkeypatch.setattr(am_web, "OUT_DIR", str(tmp_path / "out"))
     monkeypatch.setattr(sdf, "fetch_tasks", lambda s, e: TASKS)
     monkeypatch.setattr(sdf, "fetch_people", lambda: PEOPLE)

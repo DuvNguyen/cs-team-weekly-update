@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, type Config, type Job, type Me } from "../../lib/api";
 import { Login } from "../report/login";
 import { Alert, Skeleton } from "../ui/feedback";
@@ -19,6 +19,7 @@ export function useApp(): App {
 
 // The open report's id, kept in the browser so a refresh can pick it up again from the server.
 const JOB_KEY = "wut_job";
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /* Header, sign-in gate and shared state. Layouts persist across navigation, so the job survives page changes. */
 export function AppShell({ children }: { children: ReactNode }) {
@@ -62,6 +63,44 @@ export function AppShell({ children }: { children: ReactNode }) {
       })
       .catch((e) => (e instanceof ApiError && e.status === 401 ? setNeedLogin(true) : setLoadError(e.message)));
   }, []);
+
+  // Generation: this browser asks the server for one client at a time, so no request runs longer than one client
+  // (needed on Vercel). It lives here, not on the report page, so it keeps going on other pages and resumes after a refresh.
+  const driving = useRef<string | null>(null);
+  const [driveTick, setDriveTick] = useState(0);
+  const jobId = job?.id;
+  const jobRunning = job?.status === "running";
+  useEffect(() => {
+    if (!jobId || !jobRunning || driving.current === jobId) return;
+    driving.current = jobId;
+    let failed = false;
+    (async () => {
+      try {
+        for (;;) {
+          const j = await api.job(jobId);
+          if (localStorage.getItem(JOB_KEY) !== jobId) return;               // the person started over
+          setJobState(j);
+          if (j.status !== "running") return;
+          // pending first; a "running" one may be another tab's (the server answers 409) or cut off (it runs it again)
+          const next = j.clients.find((c) => c.status === "pending") ?? j.clients.find((c) => c.status === "running");
+          if (!next) return;
+          try {
+            await api.generate(jobId, next.name);
+          } catch (e) {
+            if (!(e instanceof ApiError && e.status === 409)) throw e;
+            await sleep(3000);
+          }
+        }
+      } catch (e) {
+        failed = true;
+        if (e instanceof ApiError && e.status === 401) setNeedLogin(true);
+        else await sleep(5000);                                               // network hiccup: try again shortly
+      } finally {
+        driving.current = null;
+        if (failed) setDriveTick((t) => t + 1);
+      }
+    })();
+  }, [jobId, jobRunning, driveTick]);
 
   // No Google client secret yet: nobody can sign in, so point at Settings (checked again after each import).
   const checkSetup = () => api.setupStatus().then((s) => setSecretMissing(!s.client_secret)).catch(() => {});

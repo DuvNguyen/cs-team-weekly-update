@@ -4,7 +4,7 @@ import am_settings, sessions
 
 @pytest.fixture(autouse=True)
 def data_dir(tmp_path, monkeypatch):
-    monkeypatch.setattr(sessions, "DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("WUT_DATA", str(tmp_path))
 
 
 def test_defaults_come_from_the_sample_report():

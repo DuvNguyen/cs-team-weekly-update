@@ -100,7 +100,11 @@ export function Run({ job, onJob, onBack, onReset }: { job: Job; onJob: (j: Job)
             text={c.body}
             onOpen={() => setOpen(c.name)}
             onInclude={(v) => api.patch(job.id, c.name, { include: v }).then(refresh)}
-            onRetry={() => api.retry(job.id, c.name).then(refresh)}
+            onRetry={() => {
+              // retrying takes as long as generating: show it running straight away
+              onJob({ ...job, clients: job.clients.map((x) => (x.name === c.name ? { ...x, status: "running", error: "" } : x)) });
+              return api.retry(job.id, c.name).finally(refresh);
+            }}
           />
         ))}
       </div>
