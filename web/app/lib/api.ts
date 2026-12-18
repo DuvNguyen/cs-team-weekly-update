@@ -62,6 +62,8 @@ export type Voice = { styles: Style[]; default_id: string };
 
 export type ClientConfig = { name: string; property: string; category: string; contact?: string };   // contact = greeting name ("Ben" -> "Hi Ben,")
 
+export type ClientOptions = { sites: string[]; sites_error: string; tab: string; sheet_names: string[] | null; sheet_error: string };
+
 export type Config = {
   clients: ClientConfig[];
   seo_sheet_tab: string;
@@ -125,6 +127,8 @@ export const api = {
   logout: () => call<{ ok: boolean }>("/api/auth/logout", send("POST")),
   config: () => call<Config>("/api/config"),
   putClients: (rows: ClientConfig[]) => call<{ ok: boolean }>("/api/clients", send("PUT", rows)),
+  addClient: (c: ClientConfig) => call<ClientConfig>("/api/clients", send("POST", c)),
+  clientOptions: () => call<ClientOptions>("/api/clients/options"),
   setupStatus: () => call<{ client_secret: boolean }>("/api/setup-status"),
   settings: () => call<Settings>("/api/settings"),
   importClientSecret: (content: string) => call<{ ok: boolean }>("/api/settings/client-secret", send("PUT", { content })),

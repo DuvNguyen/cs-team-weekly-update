@@ -1,6 +1,6 @@
 # Handover — Weekly Update Tool
 
-Last updated: 2026-12-10. Keep this file current: add a line to the **Log** when work lands, and update **In progress** / **Next**.
+Last updated: 2026-12-18. Keep this file current: add a line to the **Log** when work lands, and update **In progress** / **Next**.
 
 Detailed per-function reference: `docs/function.md`. Plans and specs: `docs/superpowers/`.
 
@@ -37,6 +37,7 @@ Saigon Digital's internal web app (Next.js UI in `web/` + FastAPI backend at the
 | 2026-12-04 | Upload to Drive (`drive_upload.py`, SEO and AM reports), keep the open report after a refresh, shared-account sign-out fix, Vercel plan. Committed 2026-12-10 (`4b7cd47`). |
 | 2026-12-10 | GitNexus installed (global `gitnexus` 1.6.12) and repo indexed (1,549 symbols, 130 flows). It generated `CLAUDE.md`, `AGENTS.md` and `.claude/skills/`. `.gitnexus/` is excluded through `.git/info/exclude`. |
 | 2026-12-10 | **Vercel hosting** (branch `vercel-deploy`), see below. Next.js 16.4.2 → 16.4.6 (security fixes; 16.4.2 refused to build). Tests: 241 passed. |
+| 2026-12-18 | Add client from the Clients page: website picked from the signed-in account's Search Console, name checked against the newest SEO tab. New `POST /api/clients` and `GET /api/clients/options`; saving the page no longer drops clients added elsewhere or settings such as `sheet_key`. Not yet deployed. |
 
 ## Hosting on Vercel (2026-12-10)
 

@@ -78,7 +78,52 @@ def public_config() -> dict:
 
 
 def save_clients(clients: list) -> None:
-    app_config.update(lambda config: config.__setitem__("clients", clients))
+    """Save edits by client name. A client missing from the list is kept (someone else may have just added it),
+    and so are settings the Clients page does not show, such as sheet_key."""
+    def apply(config):
+        edits = {c["name"]: c for c in clients}
+        rows = []
+        for old in config.get("clients", []):
+            new = edits.pop(old["name"], None)
+            if new is None:
+                rows.append(old)
+            else:
+                rows.append({**{k: v for k, v in old.items() if k != "contact"}, **new})
+        config["clients"] = rows + list(edits.values())
+
+    app_config.update(apply)
+
+
+def add_client(client: dict) -> None:
+    """Add one client in one step. ValueError if the name is taken (the sheet is matched ignoring capitals)."""
+    def apply(config):
+        rows = config.setdefault("clients", [])
+        if any(c["name"].strip().lower() == client["name"].lower() for c in rows):
+            raise ValueError(f"There is already a client called {client['name']}")
+        rows.append(client)
+
+    app_config.update(apply)
+
+
+def list_sites(email: str | None = None) -> list:
+    """The Search Console properties this person can read, as the exact strings the API wants."""
+    if DEMO:
+        return ["https://www.example.com/", "sc-domain:example.org"]
+    svc = services(load_config(), email)
+    with _api_lock:
+        entries = svc["webmasters"].sites().list().execute().get("siteEntry", [])
+    return sorted(e["siteUrl"] for e in entries if e.get("permissionLevel") != "siteUnverifiedUser")
+
+
+def sheet_names(tab: str, email: str | None = None) -> list:
+    """Column A of one SEO sheet tab, where the client names are."""
+    if DEMO:
+        return ["Beta", "Benjamin Sharvell"]
+    config = load_config()
+    svc = services(config, email)
+    with _api_lock:
+        rows = updates.fetch_rows(svc["sheets"], config["seo_sheet_id"], f"'{tab}'!A1:A300")
+    return [str(r[0]).strip() for r in rows if r and str(r[0]).strip()]
 
 
 def services(config: dict, email: str | None = None):

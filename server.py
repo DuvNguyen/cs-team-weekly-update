@@ -87,23 +87,60 @@ def get_config():
     return {**pipeline.public_config(), "period": pipeline.default_period()}
 
 
+def _client_row(c: ClientIn) -> dict:
+    row = {"property": c.property.strip(), "name": c.name.strip(), "category": c.category.strip()}
+    contact = c.contact.strip()
+    if not row["name"] or not row["property"]:
+        raise HTTPException(400, "Every client needs a name and a website")
+    if len(contact) > 60 or any(ch in contact for ch in "\r\n\t"):
+        raise HTTPException(400, f"{row['name']}: the greeting name must be one line, up to 60 characters")
+    if contact:
+        row["contact"] = contact
+    return row
+
+
 @api.put("/api/clients")
 def put_clients(clients: list[ClientIn]):
-    rows = []
-    for c in clients:
-        row = {"property": c.property.strip(), "name": c.name.strip(), "category": c.category.strip()}
-        contact = c.contact.strip()
-        if not row["name"] or not row["property"]:
-            raise HTTPException(400, "Every client needs a name and a website")
-        if len(contact) > 60 or any(ch in contact for ch in "\r\n\t"):
-            raise HTTPException(400, f"{row['name']}: the greeting name must be one line, up to 60 characters")
-        if contact:
-            row["contact"] = contact
-        rows.append(row)
+    rows = [_client_row(c) for c in clients]
     if len({r["name"] for r in rows}) != len(rows):
         raise HTTPException(400, "Client names must be unique and not empty")
     pipeline.save_clients(rows)
     return {"ok": True}
+
+
+@api.post("/api/clients")
+def add_client(client: ClientIn):
+    row = _client_row(client)
+    if len(row["name"]) > 60 or any(ch in row["name"] for ch in "/\r\n\t"):      # the name is part of page addresses
+        raise HTTPException(400, "The client name must be one line, up to 60 characters, without “/”")
+    if not row["property"].startswith(("sc-domain:", "https://", "http://")):
+        raise HTTPException(400, "The website must look like sc-domain:example.com or https://www.example.com/")
+    try:
+        pipeline.add_client(row)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return row
+
+
+@api.get("/api/clients/options")
+def client_options(user: dict = Depends(require_user)):
+    """What the Add client form offers. The websites and the sheet fail on their own, so one can work without the other."""
+    email = None if pipeline.DEMO else user["email"]
+    out = {"sites": [], "sites_error": "", "tab": "", "sheet_names": None, "sheet_error": ""}
+    try:
+        out["sites"] = pipeline.list_sites(email)
+    except auth_web.NotSignedIn:
+        raise
+    except Exception as e:
+        out["sites_error"] = str(e).splitlines()[0][:150]
+    try:
+        out["tab"] = tab_order.newest_first(pipeline.list_tabs(email))[0]
+        out["sheet_names"] = pipeline.sheet_names(out["tab"], email)
+    except auth_web.NotSignedIn:
+        raise
+    except Exception as e:
+        out["sheet_error"] = str(e).splitlines()[0][:150]
+    return out
 
 
 @api.get("/api/voice")
