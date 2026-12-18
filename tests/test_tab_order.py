@@ -30,3 +30,8 @@ def test_equal_dates_keep_the_sheets_order_and_nothing_is_lost():
 def test_spaces_around_the_dash_and_an_empty_list_are_fine():
     assert to.newest_first(["1/9 - 12/9", "14/9 - 25/9"], TODAY) == ["14/9 - 25/9", "1/9 - 12/9"]
     assert to.newest_first([], TODAY) == []
+
+
+def test_old_tabs_are_not_read_as_next_year():
+    tabs = ["8/6-12/6", "7/12-18/12", "1/6-5/6", "21/12-1/1"]
+    assert to.newest_first(tabs, dt.date(2026, 12, 18)) == ["21/12-1/1", "7/12-18/12", "8/6-12/6", "1/6-5/6"]

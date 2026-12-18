@@ -1,23 +1,27 @@
 # tab_order.py — puts the SEO sheet's tabs newest first. Tab names carry the dates ("12/10-23/10-New") but no year,
-# so each date gets the year that lands closest to today (late December tabs are last year's once it is January).
+# so each date gets the latest year that is not more than AHEAD_DAYS in the future: a tab may be made a little early,
+# but one dated months ahead is last year's (June tabs read in December).
 import datetime as dt
 import re
 
 RANGE = re.compile(r"(\d{1,2})/(\d{1,2})\s*-\s*(\d{1,2})/(\d{1,2})")
 
 
+AHEAD_DAYS = 60
+
+
 def _today() -> dt.date:
     return dt.date.today()
 
 
-def _nearest(day: int, month: int, today: dt.date) -> dt.date | None:
+def _latest(day: int, month: int, today: dt.date) -> dt.date | None:
     options = []
     for year in (today.year - 1, today.year, today.year + 1):
         try:
             options.append(dt.date(year, month, day))
         except ValueError:
             return None                                   # a date that does not exist (31/2)
-    return min(options, key=lambda d: abs((d - today).days))
+    return max(d for d in options if (d - today).days <= AHEAD_DAYS)
 
 
 def _span(name: str, today: dt.date) -> tuple[dt.date, dt.date] | None:
@@ -25,7 +29,7 @@ def _span(name: str, today: dt.date) -> tuple[dt.date, dt.date] | None:
     if not m:
         return None
     d1, m1, d2, m2 = map(int, m.groups())
-    end = _nearest(d2, m2, today)
+    end = _latest(d2, m2, today)
     if end is None:
         return None
     try:
