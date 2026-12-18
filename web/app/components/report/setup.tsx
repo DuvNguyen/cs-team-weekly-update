@@ -121,7 +121,7 @@ export function Setup({ config, hasReport, onBack, onStart }: { config: Config; 
       )}
       {config.demo && <Alert tone="info">Demo mode: the numbers are made up and nothing is sent to Google.</Alert>}
 
-      <div className="grid items-start gap-8 lg:grid-cols-12">
+      <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
         <div className="space-y-8 lg:col-span-5">
           <Card title="Report period" n={1} i={0}>
             <div className="grid grid-cols-2 gap-4">

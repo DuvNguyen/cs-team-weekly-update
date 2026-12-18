@@ -11,11 +11,11 @@ export function Stats({ now, prev }: { now: Totals; prev: Totals }) {
     { label: "Avg position", value: now.position, delta: `was ${prev.position}`, good: p === pp ? null : p < pp },
   ];
   return (
-    <dl className="grid grid-cols-3 gap-3">
+    <dl className="grid grid-cols-3 gap-2 sm:gap-3">
       {items.map((s) => (
-        <div key={s.label} className="rounded-[var(--radius-md)] bg-grey-50 px-4 py-3">
-          <dt className="overline">{s.label}</dt>
-          <dd className="font-display text-2xl font-semibold text-indigo">{s.value}</dd>
+        <div key={s.label} className="rounded-[var(--radius-md)] bg-grey-50 px-2.5 py-3 sm:px-4">
+          <dt className="overline max-sm:text-[0.625rem] max-sm:tracking-normal">{s.label}</dt>
+          <dd className="font-display text-lg font-semibold sm:text-2xl text-indigo">{s.value}</dd>
           <dd className={`text-sm font-semibold ${tone(s.good)}`}>{s.delta}</dd>
         </div>
       ))}

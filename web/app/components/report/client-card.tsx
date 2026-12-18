@@ -36,7 +36,7 @@ export function ClientCard(props: {
           onOpen();
         }
       }}
-      className={`card rise p-8 transition-[opacity,box-shadow] duration-[var(--dur-base)] ${openable ? "cursor-pointer hover:shadow-[var(--shadow-md)]" : ""} ${c.status === "ok" && !c.include ? "opacity-55" : ""}`}
+      className={`card rise p-5 sm:p-8 transition-[opacity,box-shadow] duration-[var(--dur-base)] ${openable ? "cursor-pointer hover:shadow-[var(--shadow-md)]" : ""} ${c.status === "ok" && !c.include ? "opacity-55" : ""}`}
       style={{ ["--i" as string]: i }}
     >
       <header className="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-2">

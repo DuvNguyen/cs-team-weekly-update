@@ -333,7 +333,7 @@ export function VoiceManager() {
         </div>
       </div>
 
-      <div className="grid items-start gap-8 lg:grid-cols-12">
+      <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
         <aside className="space-y-3 lg:col-span-3" aria-label="Styles">
           <ul className="space-y-2">
             {draft.styles.map((s) => {

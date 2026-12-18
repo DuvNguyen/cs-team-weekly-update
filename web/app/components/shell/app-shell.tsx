@@ -116,7 +116,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <>
       <Header me={me} signedOut={needLogin} job={job} onSignOut={signOut} onSettings={() => setSettingsOpen(true)} />
-      <main className="mx-auto w-full max-w-[var(--container-max)] flex-1 px-8 py-10">
+      <main className="mx-auto w-full max-w-[var(--container-max)] flex-1 px-4 py-6 sm:px-8 sm:py-10">
         {needLogin ? (
           <Login reason={authError} secretMissing={secretMissing} onSettings={() => setSettingsOpen(true)} />
         ) : loadError ? (

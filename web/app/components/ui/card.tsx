@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 export function Card({ title, n, aside, children, i = 0 }: { title: string; n?: number; aside?: ReactNode; children: ReactNode; i?: number }) {
   return (
-    <section className="card rise p-8" style={{ ["--i" as string]: i }}>
+    <section className="card rise p-5 sm:p-8" style={{ ["--i" as string]: i }}>
       <header className="mb-6 flex items-center justify-between gap-3">
         <h2 className="flex items-center gap-3 text-2xl">
           {n !== undefined && (

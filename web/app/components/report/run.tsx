@@ -137,19 +137,20 @@ export function Run({ job, onJob, onBack, onReset }: { job: Job; onJob: (j: Job)
         </Alert>
       )}
 
-      <div className="pointer-events-none fixed inset-x-0 bottom-6 z-[100] flex justify-center px-4">
-        <div className="pointer-events-auto flex max-w-full items-center gap-x-5 gap-y-2 rounded-full border border-grey-200 bg-white/95 py-2.5 pl-2.5 pr-6 shadow-[var(--shadow-lg)] backdrop-blur">
-          <button type="button" onClick={onBack} className="btn btn-outline">
+      <div className="pointer-events-none fixed inset-x-0 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-[100] flex justify-center px-2 sm:bottom-6 sm:px-4">
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-[var(--radius-lg)] border border-grey-200 bg-white/95 p-2.5 sm:flex-nowrap sm:gap-x-5 sm:rounded-full sm:pr-6 shadow-[var(--shadow-lg)] backdrop-blur">
+          {/* on a phone the buttons keep one row: shorter words, and the back arrow alone */}
+          <button type="button" onClick={onBack} aria-label="Setup" className="btn btn-outline max-sm:px-3">
             <ArrowLeft size={16} />
-            Setup
+            <span className="max-sm:hidden">Setup</span>
           </button>
-          <button type="button" disabled={!ready || saving || selected === 0} onClick={download} className="btn btn-primary">
+          <button type="button" disabled={!ready || saving || selected === 0} onClick={download} className="btn btn-primary max-sm:px-4">
             <Download size={18} />
-            {saving ? "Preparing file" : "Download Word file"}
+            {saving ? "Preparing" : <><span className="max-sm:hidden">Download Word file</span><span className="sm:hidden">Word</span></>}
           </button>
-          <button type="button" disabled={!ready || uploading || selected === 0} onClick={upload} className="btn btn-outline">
+          <button type="button" disabled={!ready || uploading || selected === 0} onClick={upload} className="btn btn-outline max-sm:px-4">
             <Upload size={18} />
-            {uploading ? "Uploading…" : "Upload to Drive"}
+            {uploading ? "Uploading…" : <><span className="max-sm:hidden">Upload to Drive</span><span className="sm:hidden">Drive</span></>}
           </button>
           <span className="hidden text-sm text-grey-600 sm:inline">{selected} of {job.clients.length} included</span>
           <button type="button" onClick={onReset} className="btn-link whitespace-nowrap text-sm">Start over</button>

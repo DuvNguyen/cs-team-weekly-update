@@ -52,7 +52,7 @@ export function EmailDialog(props: {
       className="m-auto w-[min(72rem,calc(100vw-2rem))] max-w-none overflow-hidden rounded-[var(--radius-lg)] bg-white p-0 shadow-[var(--shadow-lg)] backdrop:bg-[rgba(6,21,40,0.55)]"
     >
       <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
-        <header className="flex items-start justify-between gap-4 border-b border-grey-200 px-8 py-5">
+        <header className="flex items-start justify-between gap-4 border-b border-grey-200 px-4 py-4 sm:px-8 sm:py-5">
           <div>
             <h2 className="text-2xl">{c.name}</h2>
             <p className="text-sm text-grey-600">Email to the client &middot; {job.start} to {job.end}</p>
@@ -62,7 +62,7 @@ export function EmailDialog(props: {
           </button>
         </header>
 
-        <div className="grid gap-8 overflow-y-auto px-8 py-6 lg:grid-cols-12">
+        <div className="grid gap-8 grid-cols-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -109,7 +109,7 @@ export function EmailDialog(props: {
           </div>
         </div>
 
-        <footer className="flex justify-end border-t border-grey-200 px-8 py-4">
+        <footer className="flex justify-end border-t border-grey-200 px-4 py-3 sm:px-8 sm:py-4">
           <button type="button" onClick={() => ref.current?.close()} className="btn btn-primary">Done</button>
         </footer>
       </div>

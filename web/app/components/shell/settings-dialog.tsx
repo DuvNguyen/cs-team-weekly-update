@@ -50,7 +50,7 @@ export function SettingsDialog({ open, onClose, onChanged }: { open: boolean; on
 
   return (
     <dialog ref={ref} onClose={onClose} onClick={(e) => e.target === ref.current && onClose()} className="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-[var(--radius-lg)] p-0 backdrop:bg-navy/60">
-      <div className="space-y-6 p-8">
+      <div className="space-y-6 p-5 sm:p-8">
         <div className="flex items-start justify-between gap-4">
           <h2 className="text-2xl">Settings</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="rounded-full p-1.5 text-grey-600 hover:bg-grey-100">

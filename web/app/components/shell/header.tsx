@@ -79,14 +79,17 @@ export function Header({ me, signedOut, job, onSignOut, onSettings }: { me: Me |
   const onClients = path.startsWith("/clients");
 
   return (
-    <header className="bg-navy">
-      <div className="mx-auto grid w-full max-w-[var(--container-max)] grid-cols-[1fr_auto_1fr] items-center gap-6 px-8 py-5">
+    <header className="bg-navy pt-[env(safe-area-inset-top)]">
+      <div className="mx-auto grid w-full max-w-[var(--container-max)] grid-cols-[1fr_auto] items-center gap-x-4 gap-y-3 px-4 py-4 md:grid-cols-[1fr_auto_1fr] md:gap-6 md:px-8 md:py-5">
         {/* Official wordmark, never redrawn */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/brand/wordmark-white.svg" alt="Saigon Digital" className="h-6 w-auto shrink-0" />
+        <img src="/brand/wordmark-white.svg" alt="Saigon Digital" className="h-6 w-auto shrink-0 justify-self-start" />
         {!signedOut && (
           <>
-            <Stepper step={step} hasReport={!!job} />
+            {/* on a phone the steps take their own row, under the logo and the account */}
+            <div className="order-last col-span-2 justify-self-center md:order-none md:col-span-1">
+              <Stepper step={step} hasReport={!!job} />
+            </div>
             <div className="flex justify-end">
               {me && <AccountMenu me={me} onVoice={onVoice} onAm={onAm} onClients={onClients} onSettings={onSettings} onSignOut={onSignOut} />}
             </div>
